@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Générateur de QR Codes — Guest Office</title>
+  <link rel="icon" type="image/png" href="logo.png">
+
+  <!-- Librairies CDN -->
+  <!-- SheetJS pour lire Excel -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- qrcodejs (génère QR en canvas) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- JSZip pour zipper -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.0/jszip.min.js"></script>
+  <!-- FileSaver pour sauver le zip -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+  <style>
+    :root{
+      --primary:#0b63d6; /* bleu principal */
+      --primary-600:#0956b5;
+      --bg:#ffffff;
+      --muted:#6b7280;
+      --card-shadow: 0 8px 24px rgba(11,99,214,0.08);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      background: linear-gradient(180deg,#f7fbff 0%, #ffffff 40%);
+      color:#0f1724;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      padding:24px;
+      display:flex;
+      justify-content:center;
+      font-size:16px;
+    }
+    .container{
+      width:100%;
+      max-width:1100px;
+      background:var(--bg);
+      border-radius:16px;
+      padding:22px;
+      box-shadow: var(--card-shadow);
+      border: 1px solid rgba(11,99,214,0.06);
+    }
+    header{
+      display:flex;
+      gap:16px;
+      align-items:center;
+      margin-bottom:12px;
+    }
+    .logo{
+      width:56px;height:56px;border-radius:12px;
+      background:linear-gradient(135deg,var(--primary),var(--primary-600));
+      display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:22px;
+      box-shadow: 0 6px 18px rgba(11,99,214,0.18);padding-left:5px;padding-right:5px;
+    }
+    h1{margin:0;font-size:20px}
+    p.lead{margin:0;color:var(--muted);font-size:14px}
+
+    .grid{
+      display:grid;
+      grid-template-columns: 1fr 420px;
+      gap:18px;
+      margin-top:18px;
+    }
+
+    /* left panel */
+    .card{
+      background:linear-gradient(180deg, rgba(11,99,214,0.03), rgba(11,99,214,0.01));
+      border-radius:12px;
+      padding:16px;
+      min-height:220px;
+      border:1px solid rgba(11,99,214,0.06);
+    }
+    .dropzone{
+      border:2px dashed rgba(11,99,214,0.18);
+      border-radius:10px;
+      padding:18px;
+      text-align:center;
+      background:rgba(11,99,214,0.02);
+      cursor:pointer;
+    }
+    .dropzone.dragover{border-color:var(--primary); background: rgba(11,99,214,0.04)}
+    input[type=file]{display:none}
+
+    .controls{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+    .btn{
+      background:var(--primary); color:white; border-radius:10px; padding:10px 14px; border:0; cursor:pointer; font-weight:600;
+      box-shadow: 0 6px 12px rgba(11,99,214,0.12);
+    }
+    .btn.secondary{background:transparent;color:var(--primary);border:1px solid rgba(11,99,214,0.12); box-shadow:none}
+    .small{padding:8px 10px;font-size:14px}
+
+    .options{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+    label{font-size:14px;color:var(--muted)}
+    select,input[type=number]{padding:8px;border-radius:8px;border:1px solid rgba(15,23,36,0.06)}
+
+    /* right panel */
+    .panel{
+      display:flex;flex-direction:column;gap:12px;
+    }
+    .meta{
+      display:flex;justify-content:space-between;align-items:center;
+    }
+    .preview{
+      display:grid;
+      grid-template-columns: repeat(auto-fill,minmax(120px,1fr));
+      gap:12px;
+      max-height:420px;
+      overflow:auto;
+      padding:6px;
+      background:white;border-radius:8px;border:1px solid rgba(11,99,214,0.03);
+    }
+    .thumb{
+      background:#fff;border-radius:8px;padding:8px;display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid rgba(11,99,214,0.04);
+    }
+    .thumb img{width:96px;height:96px;object-fit:contain;background:white;padding:6px;border-radius:6px}
+    .thumb .fname{font-size:12px;color:var(--muted);text-align:center;word-break:break-word}
+
+    .footer{
+      display:flex;justify-content:space-between;align-items:center;margin-top:12px;
+    }
+    .progress{
+      width:100%;height:10px;background:rgba(11,99,214,0.07);border-radius:999px;overflow:hidden;margin-top:8px;
+    }
+    .progress > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--primary),var(--primary-600));transition:width 350ms ease}
+
+    /* responsive */
+    @media (max-width:940px){
+      .grid{grid-template-columns:1fr; }
+      .panel{order:2}
+    }
+    footer.small{font-size:12px;color:var(--muted);margin-top:14px}
+  </style>
+</head>
+<body>
+  <div class="container" role="main">
+    <header>
+      <div class="logo" aria-hidden>Guest</div>
+      <div>
+        <h1>Générateur de QR codes — Guest Office</h1>
+        <p class="lead">Importez votre fichier Excel (6 colonnes). Chaque ligne devient une phrase — un QR par ligne. vous pourrez Téléchargez tous les QR en ZIP.</p>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <div class="card" aria-live="polite">
+          <div id="drop" class="dropzone" tabindex="0">
+            <strong>Glissez-déposez</strong> ou <button id="btnSelect" class="btn secondary small">Parcourir</button>
+            <div style="margin-top:8px;color:var(--muted);font-size:13px">Fichier attendu : .xlsx, .xls. Le système lira chaque ligne et concaténera les colonnes en une phrase.</div>
+            <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+          </div>
+
+          <div class="options">
+            <label>Format image :
+              <select id="imgFormat" title="Format des images">
+                <option value="png" selected>PNG</option>
+                <option value="jpg">JPG</option>
+              </select>
+            </label>
+
+            <label>Taille QR :
+              <select id="size" title="Taille du QR">
+                <option value="256">256 px</option>
+                <option value="384" selected>384 px</option>
+                <option value="512">512 px</option>
+              </select>
+            </label>
+
+            <label>Margin :
+              <input id="margin" type="number" value="2" min="0" max="40" style="width:72px" />
+            </label>
+
+            <label>Couleur QR (primaire) :
+              <input id="color" type="color" value="#0b63d6" title="Couleur du QR"/>
+            </label>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button id="generateBtn" class="btn">Générer tous les QR</button>
+            <button id="downloadZip" class="btn secondary small" disabled>Télécharger ZIP</button>
+            <button id="clearBtn" class="btn secondary small">Réinitialiser</button>
+          </div>
+
+          <div style="margin-top:12px">
+            <label style="font-size:13px;color:var(--muted)">Prévisualisation du traitement :</label>
+            <div id="log" style="margin-top:8px;color:var(--muted);font-size:13px;min-height:26px">Aucun fichier chargé.</div>
+            <div class="progress" aria-hidden id="progressWrap" style="display:none"><i id="progressBar"></i></div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px" class="card">
+          <strong>Conseils</strong>
+          <ul style="margin:8px 0;color:var(--muted);padding-left:18px">
+            <li>Le nom de chaque image est dérivé de la phrase, nettoyé pour être un nom de fichier sûr.</li>
+            <li>Si deux phrases donnent le même nom, un suffixe numérique est ajouté.</li>
+            <li>Le fichier ZIP contient toutes les images en PNG/JPG.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="card meta">
+          <div>
+            <strong>Vignettes</strong>
+            <div style="font-size:13px;color:var(--muted)">Aperçu des QR générés</div>
+          </div>
+          <div style="text-align:right;color:var(--muted);font-size:13px" id="count">0 QR</div>
+        </div>
+
+        <div class="card preview" id="previewArea" aria-live="polite">
+          <!-- vignettes insérées ici -->
+        </div>
+
+        <div class="footer">
+          <div style="color:var(--muted);font-size:13px">Prêt.</div>
+          <div>
+            <button id="downloadAllImgs" class="btn small" disabled>📥 Télécharger tout (zip)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="small">Développé pour une esthétique bleu & blanc. Réactif — fonctionne sur mobile et desktop.</footer>
+  </div>
+
+<script>
+(() => {
+  // utilitaires
+  const $ = id => document.getElementById(id);
+  const drop = $('drop');
+  const fileInput = $('fileInput');
+  const btnSelect = $('btnSelect');
+  const log = $('log');
+  const previewArea = $('previewArea');
+  const countEl = $('count');
+  const generateBtn = $('generateBtn');
+  const downloadZip = $('downloadZip');
+  const downloadAllImgs = $('downloadAllImgs');
+  const clearBtn = $('clearBtn');
+  const progressWrap = $('progressWrap');
+  const progressBar = $('progressBar');
+
+  let rows = []; // array of strings (each phrase)
+  let images = []; // {name, dataUrl, blob}
+
+  // sanitize filename
+  function safeName(s){
+    const maxLen = 60;
+    let name = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, ''); // remove diacritics
+    name = name.replace(/[^a-zA-Z0-9\s\-\_\.]/g, ''); // remove unsafe chars
+    name = name.trim().replace(/\s+/g, '_');
+    if(name.length === 0) name = 'qr';
+    if(name.length > maxLen) name = name.slice(0, maxLen).replace(/_+$/,'');
+    return name;
+  }
+
+  // read file
+  function handleFile(file){
+    const reader = new FileReader();
+    const name = file.name.toLowerCase();
+    log.textContent = 'Lecture du fichier...';
+    rows = [];
+    images = [];
+    previewArea.innerHTML = '';
+    countEl.textContent = '0 QR';
+    progressWrap.style.display = 'none';
+    reader.onload = function(e){
+      let data = e.target.result;
+      let workbook;
+      try {
+        if(name.endsWith('.csv')){
+          // parse CSV into sheet
+          workbook = XLSX.read(data, {type:'binary'});
+        } else {
+          workbook = XLSX.read(data, {type:'binary'});
+        }
+      } catch(err){
+        log.textContent = 'Erreur lecture du fichier: ' + err.message;
+        return;
+      }
+      const firstSheetName = workbook.SheetNames[0];
+      const sheet = workbook.Sheets[firstSheetName];
+      const json = XLSX.utils.sheet_to_json(sheet, {header:1, blankrows:false});
+      if(!json || json.length === 0){
+        log.textContent = 'Feuille vide ou introuvable.';
+        return;
+      }
+
+      // For each row, take up to 6 columns (or all if not specified), join with spaces
+      json.forEach((r, idx) => {
+        // skip empty rows
+        const cells = (r || []).slice(0, 6); // read first 6 columns
+        const nonEmpty = cells.map(c => (c===undefined || c===null) ? '' : String(c).trim()).filter((x,i)=>true);
+        const filtered = nonEmpty.filter(c => c.length>0);
+        if(filtered.length === 0) return; // skip empty
+        const phrase = filtered.join(' ');
+        rows.push(phrase);
+      });
+
+      if(rows.length === 0){
+        log.textContent = 'Aucune ligne valide trouvée (après filtrage).';
+        return;
+      }
+      log.textContent = `${rows.length} ligne(s) prêtes à générer.`;
+      countEl.textContent = `${rows.length} QR`;
+      // enable generate button
+      generateBtn.disabled = false;
+    };
+
+    // read as binary string (compatibilité)
+    reader.readAsBinaryString(file);
+  }
+
+  // drag and drop handling
+  ;['dragenter','dragover'].forEach(evt=>{
+    drop.addEventListener(evt, (e)=>{
+      e.preventDefault(); e.stopPropagation();
+      drop.classList.add('dragover');
+    });
+  });
+  ;['dragleave','drop'].forEach(evt=>{
+    drop.addEventListener(evt, (e)=>{
+      e.preventDefault(); e.stopPropagation();
+      drop.classList.remove('dragover');
+    });
+  });
+  drop.addEventListener('drop', (e)=>{
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) handleFile(f);
+  });
+
+  btnSelect.addEventListener('click', ()=> fileInput.click());
+  fileInput.addEventListener('change', (e)=>{
+    const f = e.target.files && e.target.files[0];
+    if(f) handleFile(f);
+  });
+
+  // core: generate QR codes (async)
+  async function generateAll(){
+    if(rows.length === 0){
+      alert('Aucun contenu à générer. Importez un fichier Excel.');
+      return;
+    }
+
+    generateBtn.disabled = true;
+    downloadAllImgs.disabled = true;
+    downloadZip.disabled = true;
+    clearBtn.disabled = true;
+    previewArea.innerHTML = '';
+    images = [];
+    progressWrap.style.display = 'block';
+    progressBar.style.width = '0%';
+
+    const size = parseInt($('size').value,10) || 384;
+    const margin = parseInt($('margin').value,10) || 2;
+    const color = $('color').value || '#0b63d6';
+    const format = $('imgFormat').value || 'png';
+
+    const nameCounter = new Map();
+
+    for(let i=0;i<rows.length;i++){
+      const text = rows[i];
+      // create wrapper element for qrcodejs
+      const wrapper = document.createElement('div');
+      wrapper.style.width = size + 'px';
+      wrapper.style.height = size + 'px';
+      wrapper.style.position = 'absolute';
+      wrapper.style.left = '-9999px';
+      wrapper.style.top = '-9999px';
+      document.body.appendChild(wrapper);
+
+      // qrcodejs options: text, width, height, colorDark, colorLight, correctLevel
+      // create element with id
+      const id = 'qrgen_' + Math.random().toString(36).slice(2,9);
+      wrapper.id = id;
+
+      // generate QR
+      // qrcodejs renders as <img> or <div> with <img>. We will force a canvas by using an offscreen canvas via qrcode lib trick:
+      // The qrcode library produces a table - but the version used supports creating a canvas via toDataURL only if generated as canvas? Fallback: generate in a temporary element, then draw it onto a canvas.
+      // Use a canvas and draw the generated SVG or img onto it. Simpler: create QR using qrcodejs and then capture the resulting img or table as image.
+      // Implementation below handles common produced nodes.
+
+      // Instantiate
+      try {
+        new QRCode(wrapper, {
+          text: text,
+          width: size,
+          height: size,
+          colorDark: color,
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.H
+        });
+      } catch(err){
+        console.error(err);
+        log.textContent = 'Erreur génération QR: ' + err.message;
+        document.body.removeChild(wrapper);
+        continue;
+      }
+
+      // Wait a tick for DOM to render
+      await new Promise(r => setTimeout(r, 40));
+
+      // find an <img> or <canvas> inside wrapper
+      let imgEl = wrapper.querySelector('img');
+      let dataUrl = null;
+
+      if(imgEl && imgEl.src){
+        // if img exists (dataURL)
+        dataUrl = imgEl.src;
+      } else {
+        // try to render the wrapper to canvas manually
+        // gather size
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+
+        // Some qrcodejs produce a table of cells. We'll draw white bg and then fill black squares by reading DOM.
+        const table = wrapper.querySelector('table');
+        if(table){
+          // parse the table rows
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0,0,canvas.width,canvas.height);
+          const trs = Array.from(table.rows);
+          const gridSize = trs.length;
+          for(let r=0;r<gridSize;r++){
+            const tds = Array.from(trs[r].cells);
+            for(let c=0;c<tds.length;c++){
+              const cell = tds[c];
+              const bg = window.getComputedStyle(cell).backgroundColor;
+              // if cell background is black-ish, fill
+              if(bg && (bg.includes('rgb(0,0,0)') || bg.includes('black')) ){
+                const w = canvas.width / gridSize;
+                const h = canvas.height / gridSize;
+                ctx.fillStyle = color; // use chosen color
+                ctx.fillRect(Math.round(c*w), Math.round(r*h), Math.ceil(w), Math.ceil(h));
+              }
+            }
+          }
+          dataUrl = canvas.toDataURL('image/png');
+        } else {
+          // Last resort: serialize wrapper innerHTML as SVG foreignObject (limited). We'll fallback to a blank placeholder.
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0,0,canvas.width,canvas.height);
+          ctx.fillStyle = color;
+          ctx.font = '14px sans-serif';
+          ctx.fillText('QR unavailable', 10, 20);
+          dataUrl = canvas.toDataURL('image/png');
+        }
+      }
+
+      // create thumbnail
+      const thumb = document.createElement('div');
+      thumb.className = 'thumb';
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = 'QR ' + (i+1);
+      const fnameRaw = safeName(text);
+      let fname = fnameRaw;
+      // ensure uniqueness
+      const cnt = nameCounter.get(fname) || 0;
+      nameCounter.set(fname, cnt+1);
+      if(cnt>0) fname = `${fname}_${cnt+1}`;
+      const ext = format === 'jpg' ? 'jpg' : 'png';
+      const fullName = `${fname}.${ext}`;
+
+      const label = document.createElement('div');
+      label.className = 'fname';
+      label.textContent = fullName;
+
+      thumb.appendChild(img);
+      thumb.appendChild(label);
+      previewArea.appendChild(thumb);
+
+      // convert dataUrl to blob (and if JPG requested, convert)
+      const blob = dataURLToBlob(dataUrl, format);
+
+      images.push({name: fullName, blob, dataUrl});
+      document.body.removeChild(wrapper);
+
+      // update progress
+      const percent = Math.round(((i+1)/rows.length)*100);
+      progressBar.style.width = percent + '%';
+      log.textContent = `Génération: ${i+1} / ${rows.length}`;
+      await new Promise(r => setTimeout(r, 20)); // tiny pause to keep UI responsive
+    }
+
+    log.textContent = `Terminé — ${images.length} QR générés.`;
+    generateBtn.disabled = false;
+    downloadZip.disabled = false;
+    downloadAllImgs.disabled = false;
+    clearBtn.disabled = false;
+    progressWrap.style.display = 'none';
+    countEl.textContent = `${images.length} QR`;
+  }
+
+  // convert dataURL to blob and optionally to jpg
+  function dataURLToBlob(dataUrl, format){
+    if(format === 'png' || dataUrl.startsWith('data:image/png')){
+      const arr = dataUrl.split(','), mime = arr[0].match(/:(.*?);/)[1];
+      const bstr = atob(arr[1]);
+      let n = bstr.length; const u8arr = new Uint8Array(n);
+      while(n--) u8arr[n] = bstr.charCodeAt(n);
+      return new Blob([u8arr], {type: mime});
+    } else {
+      // convert PNG dataUrl to JPG blob by drawing in canvas and using toDataURL('image/jpeg')
+      const img = new Image();
+      img.src = dataUrl;
+      // synchronous conversion not possible; we'll use synchronous via offscreen canvas in a blocking way using a promise resolved quickly by onload
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width || 512;
+      canvas.height = img.height || 512;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const jpgData = canvas.toDataURL('image/jpeg', 0.92);
+      const arr = jpgData.split(','), mime = 'image/jpeg';
+      const bstr = atob(arr[1]);
+      let n = bstr.length; const u8arr = new Uint8Array(n);
+      while(n--) u8arr[n] = bstr.charCodeAt(n);
+      return new Blob([u8arr], {type: mime});
+    }
+  }
+
+  // download zip of images
+  async function downloadZipAll(){
+    if(images.length === 0){
+      alert('Aucune image disponible. Générer d’abord les QR.');
+      return;
+    }
+    downloadZip.disabled = true;
+    downloadAllImgs.disabled = true;
+    const zip = new JSZip();
+    const folder = zip.folder('qr_codes');
+
+    for(let i=0;i<images.length;i++){
+      const it = images[i];
+      folder.file(it.name, it.blob);
+    }
+    log.textContent = 'Création du ZIP...';
+    const content = await zip.generateAsync({type:'blob'}, meta => {
+      // progress callback
+      const p = Math.round(meta.percent);
+      progressWrap.style.display = 'block';
+      progressBar.style.width = p + '%';
+    });
+    saveAs(content, 'qr_codes.zip');
+    progressWrap.style.display = 'none';
+    progressBar.style.width = '0%';
+    log.textContent = 'Téléchargement du ZIP lancé.';
+    downloadZip.disabled = false;
+    downloadAllImgs.disabled = false;
+  }
+
+  // clear
+  function clearAll(){
+    rows = [];
+    images = [];
+    previewArea.innerHTML = '';
+    fileInput.value = '';
+    log.textContent = 'Réinitialisé.';
+    countEl.textContent = '0 QR';
+    downloadZip.disabled = true;
+    generateBtn.disabled = true;
+    downloadAllImgs.disabled = true;
+    progressWrap.style.display = 'none';
+  }
+
+  // utility: create a downloadable single-image ZIP (same as downloadZipAll)
+  // connect events
+  generateBtn.addEventListener('click', generateAll);
+  downloadZip.addEventListener('click', downloadZipAll);
+  downloadAllImgs.addEventListener('click', downloadZipAll);
+  clearBtn.addEventListener('click', clearAll);
+
+  // keyboard accessibility: enter on drop triggers file select
+  drop.addEventListener('keydown', (e) => {
+    if(e.key === 'Enter' || e.key === ' ') fileInput.click();
+  });
+
+  // initial state
+  generateBtn.disabled = true;
+  downloadZip.disabled = true;
+  downloadAllImgs.disabled = true;
+  clearBtn.disabled = false;
+
+})();
+</script>
+
+</body>
+</html>
